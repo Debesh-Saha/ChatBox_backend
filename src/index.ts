@@ -1,35 +1,110 @@
 import { WebSocketServer, WebSocket } from "ws";
-const wss= new WebSocketServer({port: 8080});
 
-interface User{
-    socket: WebSocket,
-    room:string
+const wss = new WebSocketServer({ port: 8080 });
+
+interface User {
+  socket: WebSocket;
+  roomId: string;
+  username: string;
 }
 
-let allSockets: User[] =[];
+let allSockets: User[] = [];
 
-wss.on("connection", (socket)=>{
-    socket.on("message", (message)=>{
-        const parsedMessage= JSON.parse(message as unknown as string);
-        
-        if(parsedMessage.type==="join"){
-            console.log("User connected to room: "+ parsedMessage.payload.roomId);
-            allSockets.push({
-                socket,
-                room: parsedMessage.payload.roomId
-            })
-        }
-        if (parsedMessage.type==="chat"){
-            console.log("user want to chat");
-            const user = allSockets.find(u => u.socket === socket);
-            if (!user) return;
-            const currentUserRoom = user.room;
+wss.on("connection", (socket) => {
+  socket.on("message", (data) => {
+    const message = JSON.parse(data.toString());
 
-            allSockets.filter((u) => u.room === currentUserRoom)
-            .forEach((u) => u.socket.send(parsedMessage.payload.message));
+    // JOIN ROOM
+    if (message.type === "JOIN_ROOM") {
+      const { roomId, username } = message.payload;
+
+      allSockets.push({ socket, roomId, username });
+
+      // SYSTEM MESSAGE
+      allSockets
+        .filter(u => u.roomId === roomId)
+        .forEach(u => {
+          u.socket.send(JSON.stringify({
+            type: "SYSTEM_MESSAGE",
+            payload: {
+              roomId: roomId,
+              message: `${username} joined the room`
+            }
+          }));
+        });
+
+      // USER LIST
+      const roomUsers = allSockets
+        .filter(u => u.roomId === roomId)
+        .map(u => u.username);
+
+      socket.send(JSON.stringify({
+        type: "USER_LIST",
+        payload: {
+          roomId: roomId,
+          users: roomUsers
         }
-    })  
-    socket.on("close", ()=>{
-        allSockets= allSockets.filter(x=> x.socket!= socket);
-    })
-})
+      }));
+    }
+
+    // SEND MESSAGE
+    if (message.type === "SEND_MESSAGE") {
+      const user = allSockets.find(u => u.socket === socket);
+      if (!user) return;
+
+      allSockets
+        .filter(u => u.roomId === user.roomId)
+        .forEach(u => {
+          u.socket.send(JSON.stringify({
+            type: "NEW_MESSAGE",
+            payload: {
+              roomId: user.roomId,
+              sender: user.username,
+              message: message.payload.message,
+              timestamp: Date.now()
+            }
+          }));
+        });
+    }
+  });
+
+  // DISCONNECT
+  socket.on("close", () => {
+    const user = allSockets.find(u => u.socket === socket);
+    if (!user) return;
+
+    allSockets = allSockets.filter(u => u.socket !== socket);
+
+    // SYSTEM MESSAGE
+    allSockets
+      .filter(u => u.roomId === user.roomId)
+      .forEach(u => {
+        u.socket.send(JSON.stringify({
+          type: "SYSTEM_MESSAGE",
+          payload: {
+            roomId: user.roomId,
+            message: `${user.username} left the room`
+          }
+        }));
+      });
+
+    // USER LIST
+    const roomUsers = allSockets
+      .filter(u => u.roomId === user.roomId)
+      .map(u => u.username);
+
+    allSockets
+      .filter(u => u.roomId === user.roomId)
+      .forEach(u => {
+        u.socket.send(JSON.stringify({
+          type: "USER_LIST",
+          payload: {
+            roomId: user.roomId,
+            users: roomUsers
+          }
+        }));
+      });
+  });
+});
+
+console.log("WebSocket server running on ws://localhost:8080");
