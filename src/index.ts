@@ -17,8 +17,16 @@ wss.on("connection", (socket) => {
     // JOIN ROOM
     if (message.type === "JOIN_ROOM") {
       const { roomId, username } = message.payload;
+      const existingUsername=allSockets.filter(u=> u.roomId === roomId).map(u=> u.username);
 
-      allSockets.push({ socket, roomId, username });
+      let finalUsername=username;
+      let suffix=2;
+      while(existingUsername.includes(finalUsername)){
+        finalUsername= `${username}#${suffix}`;
+        suffix++;
+      }
+
+      allSockets.push({ socket, roomId, username: finalUsername });
 
       // SYSTEM MESSAGE
       allSockets
@@ -28,7 +36,7 @@ wss.on("connection", (socket) => {
             type: "SYSTEM_MESSAGE",
             payload: {
               roomId: roomId,
-              message: `${username} joined the room`
+              message: `${finalUsername} joined the room`
             }
           }));
         });
