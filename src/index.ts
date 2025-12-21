@@ -17,16 +17,24 @@ wss.on("connection", (socket) => {
     // JOIN ROOM
     if (message.type === "JOIN_ROOM") {
       const { roomId, username } = message.payload;
-      const existingUsername=allSockets.filter(u=> u.roomId === roomId).map(u=> u.username);
+      const existingUsername = allSockets.filter(u => u.roomId === roomId).map(u => u.username);
 
-      let finalUsername=username;
-      let suffix=2;
-      while(existingUsername.includes(finalUsername)){
-        finalUsername= `${username}#${suffix}`;
+      let finalUsername = username;
+      let suffix = 2;
+      while (existingUsername.includes(finalUsername)) {
+        finalUsername = `${username}#${suffix}`;
         suffix++;
       }
 
       allSockets.push({ socket, roomId, username: finalUsername });
+
+      socket.send(JSON.stringify({
+        type: "JOIN_SUCCESS",
+        payload: {
+          roomId,
+          username: finalUsername
+        }
+      }));
 
       // SYSTEM MESSAGE
       allSockets
@@ -46,13 +54,15 @@ wss.on("connection", (socket) => {
         .filter(u => u.roomId === roomId)
         .map(u => u.username);
 
-      socket.send(JSON.stringify({
-        type: "USER_LIST",
-        payload: {
-          roomId: roomId,
-          users: roomUsers
-        }
-      }));
+      allSockets.filter(u => u.roomId === roomId).forEach(u => {
+        u.socket.send(JSON.stringify({
+          type: "USER_LIST",
+          payload: {
+            roomId,
+            users: roomUsers
+          }
+        }))
+      })
     }
 
     // SEND MESSAGE
